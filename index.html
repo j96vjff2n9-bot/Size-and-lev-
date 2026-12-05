@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MEXC Fast Sizer</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { background: #0d1117; color: #f0f6fc; margin: 0; padding: 16px; }
+    h2 { margin: 0 0 14px 0; font-size: 20px; display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 6px; font-weight: 700; background: #21262d; }
+    .long { background: #133929; color: #3fb950; }
+    .short { background: #49191e; color: #f85149; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label { display: block; font-size: 12px; color: #8b949e; margin-bottom: 4px; }
+    input { width: 100%; background: #161b22; border: 1px solid #30363d; color: #fff; padding: 12px; border-radius: 8px; font-size: 16px; font-weight: 600; }
+    input:focus { outline: none; border-color: #58a6ff; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 14px; margin-top: 14px; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid #21262d; }
+    .row:last-child { border-bottom: none; }
+    .lbl { font-size: 13px; color: #8b949e; }
+    .val-group { display: flex; align-items: center; gap: 8px; }
+    .val { font-size: 16px; font-weight: 700; }
+    .green { color: #3fb950; }
+    .red { color: #f85149; }
+    .blue { color: #58a6ff; }
+    .copy-btn {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      min-width: 54px;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+    .copy-btn:active { transform: scale(0.95); }
+    .copy-btn.copied { background: #133929; border-color: #3fb950; color: #3fb950; }
+    .fee-toggle { margin-top: 10px; font-size: 12px; color: #8b949e; display: flex; gap: 10px; }
+    .fee-toggle input { padding: 6px 8px; font-size: 13px; }
+  </style>
+</head>
+<body>
+
+  <h2>
+    <span>MEXC Fast Sizer</span>
+    <span id="sideBadge" class="badge">—</span>
+  </h2>
+
+  <div class="grid">
+    <div>
+      <label>Max Loss ($)</label>
+      <input type="number" id="maxLoss" value="5" step="any" inputmode="decimal" />
+    </div>
+    <div>
+      <label>Entry Price ($)</label>
+      <input type="number" id="entry" value="100" step="any" inputmode="decimal" />
+    </div>
+    <div>
+      <label>Stop Loss ($)</label>
+      <input type="number" id="sl" value="95" step="any" inputmode="decimal" />
+    </div>
+    <div>
+      <label>Take Profit ($)</label>
+      <input type="number" id="tp" value="115" step="any" inputmode="decimal" />
+    </div>
+  </div>
+
+  <div class="fee-toggle">
+    <div style="flex:1;">
+      <label>Entry Fee % (Maker 0.01 / Taker 0.04)</label>
+      <input type="number" id="feeIn" value="0.04" step="any" inputmode="decimal" />
+    </div>
+    <div style="flex:1;">
+      <label>Exit Fee % (Maker 0.01 / Taker 0.04)</label>
+      <input type="number" id="feeOut" value="0.04" step="any" inputmode="decimal" />
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span class="lbl">Position Size (Coins)</span>
+      <div class="val-group">
+        <span class="val" id="outSize">—</span>
+        <button class="copy-btn" onclick="copyVal('size', this)">Copy</button>
+      </div>
+    </div>
+    <div class="row">
+      <span class="lbl">Position Value (USDT)</span>
+      <div class="val-group">
+        <span class="val" id="outNotional">—</span>
+        <button class="copy-btn" onclick="copyVal('notional', this)">Copy</button>
+      </div>
+    </div>
+    <div class="row">
+      <span class="lbl">Max Safe Leverage</span>
+      <div class="val-group">
+        <span class="val blue" id="outMaxLev">—</span>
+        <button class="copy-btn" onclick="copyVal('lev', this)">Copy</button>
+      </div>
+    </div>
+    <div class="row">
+      <span class="lbl">Min Margin Needed ($)</span>
+      <span class="val" id="outMargin">—</span>
+    </div>
+    <div class="row">
+      <span class="lbl">Net Profit at TP (After Fees)</span>
+      <span class="val green" id="outNetProfit">—</span>
+    </div>
+    <div class="row">
+      <span class="lbl">Net Loss at SL (After Fees)</span>
+      <span class="val red" id="outNetLoss">—</span>
+    </div>
+  </div>
+
+  <script>
+    const ids = ['maxLoss', 'entry', 'sl', 'tp', 'feeIn', 'feeOut'];
+    ids.forEach(id => document.getElementById(id).addEventListener('input', calc));
+
+    let rawValues = { size: '', notional: '', lev: '' };
+
+    function calc() {
+      const maxLoss = parseFloat(document.getElementById('maxLoss').value);
+      const entry = parseFloat(document.getElementById('entry').value);
+      const sl = parseFloat(document.getElementById('sl').value);
+      const tp = parseFloat(document.getElementById('tp').value);
+      const fIn = (parseFloat(document.getElementById('feeIn').value) || 0) / 100;
+      const fOut = (parseFloat(document.getElementById('feeOut').value) || 0) / 100;
+
+      const badge = document.getElementById('sideBadge');
+
+      if (!maxLoss || !entry || !sl || entry === sl) {
+        badge.textContent = 'INVALID';
+        badge.className = 'badge';
+        rawValues = { size: '', notional: '', lev: '' };
+        return;
+      }
+
+      const isLong = entry > sl;
+      badge.textContent = isLong ? 'LONG' : 'SHORT';
+      badge.className = isLong ? 'badge long' : 'badge short';
+
+      const priceDiffSL = Math.abs(entry - sl);
+      const feePerUnitSL = (entry * fIn) + (sl * fOut);
+      const totalLossPerUnit = priceDiffSL + feePerUnitSL;
+
+      const size = maxLoss / totalLossPerUnit;
+      const notional = size * entry;
+
+      const slPct = priceDiffSL / entry;
+      const safeMaxLev = Math.max(1, Math.floor(1 / (slPct + fIn + fOut + 0.005)));
+      const minMargin = notional / safeMaxLev;
+
+      rawValues.size = size.toFixed(4);
+      rawValues.notional = notional.toFixed(2);
+      rawValues.lev = safeMaxLev.toString();
+
+      let netProfitText = '—';
+      if (tp > 0) {
+        const rawProfit = isLong ? (tp - entry) * size : (entry - tp) * size;
+        const tpFees = (entry * size * fIn) + (tp * size * fOut);
+        const netProfit = rawProfit - tpFees;
+        netProfitText = (netProfit >= 0 ? '+$' : '-$') + Math.abs(netProfit).toFixed(2);
+        document.getElementById('outNetProfit').className = netProfit >= 0 ? 'val green' : 'val red';
+      }
+
+      document.getElementById('outSize').textContent = rawValues.size;
+      document.getElementById('outNotional').textContent = '$' + rawValues.notional;
+      document.getElementById('outMaxLev').textContent = rawValues.lev + 'x';
+      document.getElementById('outMargin').textContent = '$' + minMargin.toFixed(2);
+      document.getElementById('outNetProfit').textContent = netProfitText;
+      document.getElementById('outNetLoss').textContent = '-$' + maxLoss.toFixed(2);
+    }
+
+    function copyVal(key, btn) {
+      const text = rawValues[key];
+      if (!text) return;
+
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(() => flashCopied(btn));
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        flashCopied(btn);
+      }
+    }
+
+    function flashCopied(btn) {
+      const orig = btn.textContent;
+      btn.textContent = 'Copied';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = orig;
+        btn.classList.remove('copied');
+      }, 1200);
+    }
+
+    calc();
+  </script>
+</body>
+</html>
